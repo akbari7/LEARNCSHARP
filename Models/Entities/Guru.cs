@@ -37,4 +37,10 @@ public class Guru
     /// <summary>Tanggal data terakhir diubah. Diset otomatis saat insert dan update.</summary>
     [Column("updated_at")]
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
+
+    /// <summary>
+    /// Soft delete timestamp. NULL = data aktif, terisi = data sudah dihapus (tersembunyi dari list).
+    /// </summary>
+    [Column("deleted_at")]
+    public DateTime? DeletedAt { get; set; }
 }

@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using LearnCsharp.Models.DTOs.Common;
 using LearnCsharp.Models.DTOs.Guru;
 using LearnCsharp.Services.Interfaces;
 
@@ -13,14 +14,36 @@ public class GuruService : IGuruService
 {
     private readonly IDbConnection _db;
 
+    // Whitelist field yang boleh dipakai untuk ORDER BY (cegah SQL injection).
+    // Key: input dari user (lowercase). Value: kolom DB yang aman.
+    private static readonly Dictionary<string, string> SortableFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        { "id", "id" },
+        { "nip", "nip" },
+        { "nama", "nama" },
+        { "created_at", "created_at" },
+        { "updated_at", "updated_at" }
+    };
+
     public GuruService(IDbConnection db)
     {
         _db = db;
     }
 
-    public async Task<IEnumerable<GuruDto>> GetAllAsync()
+    public async Task<PagedResult<GuruDto>> GetAllAsync(
+        int? page = null,
+        int? pageSize = null,
+        string? sort = null,
+        string? order = null)
     {
-        const string sql = @"
+        // Normalisasi & validasi parameter
+        var sortColumn = ResolveSortColumn(sort);
+        var sortOrder = ResolveSortOrder(order);
+        var effectivePageSize = ClampPageSize(pageSize ?? 10);
+        var effectivePage = page.HasValue ? Math.Max(1, page.Value) : 1;
+
+        // Bangun SQL dasar (selalu filter soft-deleted)
+        var sql = @"
             SELECT
                 id,
                 nip,
@@ -29,9 +52,44 @@ public class GuruService : IGuruService
                 created_at AS CreatedAt,
                 updated_at AS UpdatedAt
             FROM guru
-            ORDER BY id";
+            WHERE deleted_at IS NULL
+            ORDER BY " + sortColumn + " " + sortOrder;
 
-        return await _db.QueryAsync<GuruDto>(sql);
+        // Kalau ada page, tambahkan LIMIT/OFFSET
+        if (page.HasValue)
+        {
+            sql += $"\n            LIMIT @PageSize OFFSET @Offset";
+        }
+
+        var queryParams = new DynamicParameters();
+        if (page.HasValue)
+        {
+            queryParams.Add("PageSize", effectivePageSize);
+            queryParams.Add("Offset", (effectivePage - 1) * effectivePageSize);
+        }
+
+        var data = await _db.QueryAsync<GuruDto>(sql, queryParams);
+
+        // Kalau paginate, hitung total items + total pages
+        Pagination? pagination = null;
+        if (page.HasValue)
+        {
+            const string countSql = "SELECT COUNT(*) FROM guru WHERE deleted_at IS NULL";
+            var totalItems = await _db.ExecuteScalarAsync<int>(countSql);
+            pagination = new Pagination
+            {
+                Page = effectivePage,
+                PageSize = effectivePageSize,
+                TotalItems = totalItems,
+                TotalPages = (int)Math.Ceiling((double)totalItems / effectivePageSize)
+            };
+        }
+
+        return new PagedResult<GuruDto>
+        {
+            Data = data,
+            Pagination = pagination
+        };
     }
 
     public async Task<GuruDto?> GetByIdAsync(int id)
@@ -45,7 +103,7 @@ public class GuruService : IGuruService
                 created_at AS CreatedAt,
                 updated_at AS UpdatedAt
             FROM guru
-            WHERE id = @Id";
+            WHERE id = @Id AND deleted_at IS NULL";
 
         return await _db.QueryFirstOrDefaultAsync<GuruDto>(sql, new { Id = id });
     }
@@ -81,7 +139,7 @@ public class GuruService : IGuruService
                 nama = @Nama,
                 alamat = @Alamat,
                 updated_at = NOW()
-            WHERE id = @Id";
+            WHERE id = @Id AND deleted_at IS NULL";
 
         var affected = await _db.ExecuteAsync(sql, new
         {
@@ -98,14 +156,19 @@ public class GuruService : IGuruService
 
     public async Task<bool> DeleteAsync(int id)
     {
-        const string sql = "DELETE FROM guru WHERE id = @Id";
+        // Soft delete: set deleted_at = NOW() (bukan hapus row)
+        const string sql = @"
+            UPDATE guru
+            SET deleted_at = NOW()
+            WHERE id = @Id AND deleted_at IS NULL";
+
         var affected = await _db.ExecuteAsync(sql, new { Id = id });
         return affected > 0;
     }
 
     public async Task<bool> NipExistsAsync(string nip, int? excludeId = null)
     {
-        // Query dengan optional excludeId (untuk kasus Update — jangan hitung diri sendiri)
+        // Cek NIP di semua row (termasuk soft-deleted) supaya tetap unik
         var sql = @"
             SELECT COUNT(1)
             FROM guru
@@ -117,5 +180,30 @@ public class GuruService : IGuruService
             ExcludeId = excludeId
         });
         return count > 0;
+    }
+
+    // ===== Helper methods =====
+
+    /// <summary>Map input sort ke kolom DB yang aman. Default "id" kalau input kosong/tidak dikenal.</summary>
+    private static string ResolveSortColumn(string? sort)
+    {
+        if (string.IsNullOrWhiteSpace(sort)) return "id";
+        return SortableFields.TryGetValue(sort, out var column) ? column : "id";
+    }
+
+    /// <summary>Normalisasi order ke "asc" atau "desc". Default "asc".</summary>
+    private static string ResolveSortOrder(string? order)
+    {
+        return order?.ToLowerInvariant() switch
+        {
+            "desc" => "DESC",
+            _ => "ASC"
+        };
+    }
+
+    /// <summary>Clamp pageSize ke range aman [1, 100]. Default 10.</summary>
+    private static int ClampPageSize(int pageSize)
+    {
+        return Math.Clamp(pageSize, 1, 100);
     }
 }

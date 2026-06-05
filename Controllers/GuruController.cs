@@ -19,13 +19,24 @@ public class GuruController : ControllerBase
         _guruService = guruService;
     }
 
-    /// <summary>Ambil semua data guru.</summary>
-    /// <response code="200">Berhasil mengambil daftar guru.</response>
+    /// <summary>Ambil data guru. Soft-deleted tidak dikembalikan.</summary>
+    /// <remarks>
+    /// Query params (semua optional):
+    ///   - page: halaman (1-based). Kalau ada → response pakai wrapper { data, pagination }. Kalau kosong → tampilin semua.
+    ///   - pageSize: item per halaman (default 10, max 100). Hanya dipakai jika page ada.
+    ///   - sort: id | nip | nama | created_at | updated_at. Default "id".
+    ///   - order: asc | desc. Default "asc".
+    /// </remarks>
+    /// <response code="200">Berhasil mengambil daftar guru (selalu return wrapper object).</response>
     [HttpGet]
-    [ProducesResponseType(typeof(IEnumerable<GuruDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll()
+    [ProducesResponseType(typeof(LearnCsharp.Models.DTOs.Common.PagedResult<GuruDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        [FromQuery] string? sort,
+        [FromQuery] string? order)
     {
-        var result = await _guruService.GetAllAsync();
+        var result = await _guruService.GetAllAsync(page, pageSize, sort, order);
         return Ok(result);
     }
 

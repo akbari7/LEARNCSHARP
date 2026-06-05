@@ -19,13 +19,24 @@ public class SiswaController : ControllerBase
         _siswaService = siswaService;
     }
 
-    /// <summary>Ambil semua data siswa.</summary>
-    /// <response code="200">Berhasil mengambil daftar siswa.</response>
+    /// <summary>Ambil data siswa. Soft-deleted tidak dikembalikan.</summary>
+    /// <remarks>
+    /// Query params (semua optional):
+    ///   - page: halaman (1-based). Kalau ada → response pakai wrapper { data, pagination }. Kalau kosong → tampilin semua.
+    ///   - pageSize: item per halaman (default 10, max 100). Hanya dipakai jika page ada.
+    ///   - sort: id | nis | nama | created_at | updated_at. Default "id".
+    ///   - order: asc | desc. Default "asc".
+    /// </remarks>
+    /// <response code="200">Berhasil mengambil daftar siswa (selalu return wrapper object).</response>
     [HttpGet]
-    [ProducesResponseType(typeof(IEnumerable<SiswaDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll()
+    [ProducesResponseType(typeof(LearnCsharp.Models.DTOs.Common.PagedResult<SiswaDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        [FromQuery] string? sort,
+        [FromQuery] string? order)
     {
-        var result = await _siswaService.GetAllAsync();
+        var result = await _siswaService.GetAllAsync(page, pageSize, sort, order);
         return Ok(result);
     }
 
