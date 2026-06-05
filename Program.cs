@@ -1,8 +1,10 @@
+using System.Data;
 using LearnCsharp.Data;
 using LearnCsharp.Services;
 using LearnCsharp.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
+using MySqlConnector;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +42,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddScoped<ISiswaService, SiswaService>();
 builder.Services.AddScoped<IGuruService, GuruService>();
+
+// Inject IDbConnection untuk Dapper (raw SQL di Services)
+builder.Services.AddScoped<IDbConnection>(_ =>
+    new MySqlConnection(
+        builder.Configuration.GetConnectionString("DefaultConnection")));
 
 var app = builder.Build();
 

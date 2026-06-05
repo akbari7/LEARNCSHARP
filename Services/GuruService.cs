@@ -1,119 +1,121 @@
-using LearnCsharp.Data;
+using System.Data;
+using Dapper;
 using LearnCsharp.Models.DTOs.Guru;
-using LearnCsharp.Models.Entities;
 using LearnCsharp.Services.Interfaces;
-using Microsoft.EntityFrameworkCore;
 
 namespace LearnCsharp.Services;
 
 /// <summary>
-/// Implementasi IGuruService.
-/// Semua akses database guru harus lewat service ini, bukan langsung dari controller.
+/// Implementasi IGuruService dengan Dapper (raw SQL).
+/// Sesuai CLAUDE.md: semua query data lewat IDbConnection, EF Core HANYA untuk migration.
 /// </summary>
 public class GuruService : IGuruService
 {
-    private readonly AppDbContext _context;
+    private readonly IDbConnection _db;
 
-    public GuruService(AppDbContext context)
+    public GuruService(IDbConnection db)
     {
-        _context = context;
+        _db = db;
     }
 
     public async Task<IEnumerable<GuruDto>> GetAllAsync()
     {
-        return await _context.Guru
-            .OrderBy(g => g.Id)
-            .Select(g => new GuruDto
-            {
-                Id = g.Id,
-                Nip = g.Nip,
-                Nama = g.Nama,
-                Alamat = g.Alamat,
-                CreatedAt = g.CreatedAt,
-                UpdatedAt = g.UpdatedAt
-            })
-            .ToListAsync();
+        const string sql = @"
+            SELECT
+                id,
+                nip,
+                nama,
+                alamat,
+                created_at AS CreatedAt,
+                updated_at AS UpdatedAt
+            FROM guru
+            ORDER BY id";
+
+        return await _db.QueryAsync<GuruDto>(sql);
     }
 
     public async Task<GuruDto?> GetByIdAsync(int id)
     {
-        var guru = await _context.Guru.FindAsync(id);
-        if (guru == null) return null;
+        const string sql = @"
+            SELECT
+                id,
+                nip,
+                nama,
+                alamat,
+                created_at AS CreatedAt,
+                updated_at AS UpdatedAt
+            FROM guru
+            WHERE id = @Id";
 
-        return MapToDto(guru);
+        return await _db.QueryFirstOrDefaultAsync<GuruDto>(sql, new { Id = id });
     }
 
     public async Task<GuruDto> CreateAsync(CreateGuruRequest request)
     {
-        // Validasi NIP unik di level service (selain validasi DB)
+        // Validasi NIP unik sebelum insert (cek di level service)
         if (await NipExistsAsync(request.Nip))
         {
             throw new InvalidOperationException($"NIP '{request.Nip}' sudah dipakai guru lain.");
         }
 
-        var guru = new Guru
-        {
-            Nip = request.Nip,
-            Nama = request.Nama,
-            Alamat = request.Alamat,
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now
-        };
+        const string sql = @"
+            INSERT INTO guru (nip, nama, alamat, created_at, updated_at)
+            VALUES (@Nip, @Nama, @Alamat, NOW(), NOW());
+            SELECT LAST_INSERT_ID();";
 
-        _context.Guru.Add(guru);
-        await _context.SaveChangesAsync();
-
-        return MapToDto(guru);
+        var newId = await _db.ExecuteScalarAsync<int>(sql, request);
+        return (await GetByIdAsync(newId))!;
     }
 
     public async Task<GuruDto?> UpdateAsync(int id, UpdateGuruRequest request)
     {
-        var guru = await _context.Guru.FindAsync(id);
-        if (guru == null) return null;
-
         // Validasi NIP unik, kecualikan guru ini sendiri
         if (await NipExistsAsync(request.Nip, excludeId: id))
         {
             throw new InvalidOperationException($"NIP '{request.Nip}' sudah dipakai guru lain.");
         }
 
-        guru.Nip = request.Nip;
-        guru.Nama = request.Nama;
-        guru.Alamat = request.Alamat;
-        guru.UpdatedAt = DateTime.Now;
+        const string sql = @"
+            UPDATE guru
+            SET nip = @Nip,
+                nama = @Nama,
+                alamat = @Alamat,
+                updated_at = NOW()
+            WHERE id = @Id";
 
-        await _context.SaveChangesAsync();
-        return MapToDto(guru);
+        var affected = await _db.ExecuteAsync(sql, new
+        {
+            request.Nip,
+            request.Nama,
+            request.Alamat,
+            Id = id
+        });
+
+        if (affected == 0) return null;
+
+        return await GetByIdAsync(id);
     }
 
     public async Task<bool> DeleteAsync(int id)
     {
-        var guru = await _context.Guru.FindAsync(id);
-        if (guru == null) return false;
-
-        _context.Guru.Remove(guru);
-        await _context.SaveChangesAsync();
-        return true;
+        const string sql = "DELETE FROM guru WHERE id = @Id";
+        var affected = await _db.ExecuteAsync(sql, new { Id = id });
+        return affected > 0;
     }
 
     public async Task<bool> NipExistsAsync(string nip, int? excludeId = null)
     {
-        var query = _context.Guru.Where(g => g.Nip == nip);
-        if (excludeId.HasValue)
-        {
-            query = query.Where(g => g.Id != excludeId.Value);
-        }
-        return await query.AnyAsync();
-    }
+        // Query dengan optional excludeId (untuk kasus Update — jangan hitung diri sendiri)
+        var sql = @"
+            SELECT COUNT(1)
+            FROM guru
+            WHERE nip = @Nip" + (excludeId.HasValue ? " AND id != @ExcludeId" : "");
 
-    /// <summary>Helper untuk map entity ke DTO. Konsisten dipakai di semua method.</summary>
-    private static GuruDto MapToDto(Guru guru) => new()
-    {
-        Id = guru.Id,
-        Nip = guru.Nip,
-        Nama = guru.Nama,
-        Alamat = guru.Alamat,
-        CreatedAt = guru.CreatedAt,
-        UpdatedAt = guru.UpdatedAt
-    };
+        var count = await _db.ExecuteScalarAsync<int>(sql, new
+        {
+            Nip = nip,
+            ExcludeId = excludeId
+        });
+        return count > 0;
+    }
 }

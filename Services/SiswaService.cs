@@ -1,119 +1,121 @@
-using LearnCsharp.Data;
+using System.Data;
+using Dapper;
 using LearnCsharp.Models.DTOs.Siswa;
-using LearnCsharp.Models.Entities;
 using LearnCsharp.Services.Interfaces;
-using Microsoft.EntityFrameworkCore;
 
 namespace LearnCsharp.Services;
 
 /// <summary>
-/// Implementasi ISiswaService.
-/// Semua akses database siswa harus lewat service ini, bukan langsung dari controller.
+/// Implementasi ISiswaService dengan Dapper (raw SQL).
+/// Sesuai CLAUDE.md: semua query data lewat IDbConnection, EF Core HANYA untuk migration.
 /// </summary>
 public class SiswaService : ISiswaService
 {
-    private readonly AppDbContext _context;
+    private readonly IDbConnection _db;
 
-    public SiswaService(AppDbContext context)
+    public SiswaService(IDbConnection db)
     {
-        _context = context;
+        _db = db;
     }
 
     public async Task<IEnumerable<SiswaDto>> GetAllAsync()
     {
-        return await _context.Siswa
-            .OrderBy(s => s.Id)
-            .Select(s => new SiswaDto
-            {
-                Id = s.Id,
-                Nis = s.Nis,
-                Nama = s.Nama,
-                Alamat = s.Alamat,
-                CreatedAt = s.CreatedAt,
-                UpdatedAt = s.UpdatedAt
-            })
-            .ToListAsync();
+        const string sql = @"
+            SELECT
+                id,
+                nis,
+                nama,
+                alamat,
+                created_at AS CreatedAt,
+                updated_at AS UpdatedAt
+            FROM siswa
+            ORDER BY id";
+
+        return await _db.QueryAsync<SiswaDto>(sql);
     }
 
     public async Task<SiswaDto?> GetByIdAsync(int id)
     {
-        var siswa = await _context.Siswa.FindAsync(id);
-        if (siswa == null) return null;
+        const string sql = @"
+            SELECT
+                id,
+                nis,
+                nama,
+                alamat,
+                created_at AS CreatedAt,
+                updated_at AS UpdatedAt
+            FROM siswa
+            WHERE id = @Id";
 
-        return MapToDto(siswa);
+        return await _db.QueryFirstOrDefaultAsync<SiswaDto>(sql, new { Id = id });
     }
 
     public async Task<SiswaDto> CreateAsync(CreateSiswaRequest request)
     {
-        // Validasi NIS unik di level service (selain validasi DB)
+        // Validasi NIS unik sebelum insert (cek di level service)
         if (await NisExistsAsync(request.Nis))
         {
             throw new InvalidOperationException($"NIS '{request.Nis}' sudah dipakai siswa lain.");
         }
 
-        var siswa = new Siswa
-        {
-            Nis = request.Nis,
-            Nama = request.Nama,
-            Alamat = request.Alamat,
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now
-        };
+        const string sql = @"
+            INSERT INTO siswa (nis, nama, alamat, created_at, updated_at)
+            VALUES (@Nis, @Nama, @Alamat, NOW(), NOW());
+            SELECT LAST_INSERT_ID();";
 
-        _context.Siswa.Add(siswa);
-        await _context.SaveChangesAsync();
-
-        return MapToDto(siswa);
+        var newId = await _db.ExecuteScalarAsync<int>(sql, request);
+        return (await GetByIdAsync(newId))!;
     }
 
     public async Task<SiswaDto?> UpdateAsync(int id, UpdateSiswaRequest request)
     {
-        var siswa = await _context.Siswa.FindAsync(id);
-        if (siswa == null) return null;
-
         // Validasi NIS unik, kecualikan siswa ini sendiri
         if (await NisExistsAsync(request.Nis, excludeId: id))
         {
             throw new InvalidOperationException($"NIS '{request.Nis}' sudah dipakai siswa lain.");
         }
 
-        siswa.Nis = request.Nis;
-        siswa.Nama = request.Nama;
-        siswa.Alamat = request.Alamat;
-        siswa.UpdatedAt = DateTime.Now;
+        const string sql = @"
+            UPDATE siswa
+            SET nis = @Nis,
+                nama = @Nama,
+                alamat = @Alamat,
+                updated_at = NOW()
+            WHERE id = @Id";
 
-        await _context.SaveChangesAsync();
-        return MapToDto(siswa);
+        var affected = await _db.ExecuteAsync(sql, new
+        {
+            request.Nis,
+            request.Nama,
+            request.Alamat,
+            Id = id
+        });
+
+        if (affected == 0) return null;
+
+        return await GetByIdAsync(id);
     }
 
     public async Task<bool> DeleteAsync(int id)
     {
-        var siswa = await _context.Siswa.FindAsync(id);
-        if (siswa == null) return false;
-
-        _context.Siswa.Remove(siswa);
-        await _context.SaveChangesAsync();
-        return true;
+        const string sql = "DELETE FROM siswa WHERE id = @Id";
+        var affected = await _db.ExecuteAsync(sql, new { Id = id });
+        return affected > 0;
     }
 
     public async Task<bool> NisExistsAsync(string nis, int? excludeId = null)
     {
-        var query = _context.Siswa.Where(s => s.Nis == nis);
-        if (excludeId.HasValue)
-        {
-            query = query.Where(s => s.Id != excludeId.Value);
-        }
-        return await query.AnyAsync();
-    }
+        // Query dengan optional excludeId (untuk kasus Update — jangan hitung diri sendiri)
+        var sql = @"
+            SELECT COUNT(1)
+            FROM siswa
+            WHERE nis = @Nis" + (excludeId.HasValue ? " AND id != @ExcludeId" : "");
 
-    /// <summary>Helper untuk map entity ke DTO. Konsisten dipakai di semua method.</summary>
-    private static SiswaDto MapToDto(Siswa siswa) => new()
-    {
-        Id = siswa.Id,
-        Nis = siswa.Nis,
-        Nama = siswa.Nama,
-        Alamat = siswa.Alamat,
-        CreatedAt = siswa.CreatedAt,
-        UpdatedAt = siswa.UpdatedAt
-    };
+        var count = await _db.ExecuteScalarAsync<int>(sql, new
+        {
+            Nis = nis,
+            ExcludeId = excludeId
+        });
+        return count > 0;
+    }
 }
