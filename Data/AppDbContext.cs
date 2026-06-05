@@ -17,6 +17,9 @@ public class AppDbContext : DbContext
     /// <summary>Tabel siswa (master data siswa).</summary>
     public DbSet<Siswa> Siswa { get; set; }
 
+    /// <summary>Tabel guru (master data guru).</summary>
+    public DbSet<Guru> Guru { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -26,6 +29,13 @@ public class AppDbContext : DbContext
         {
             // NIS harus unik (sesuai schema DB: UNIQUE constraint)
             entity.HasIndex(s => s.Nis).IsUnique();
+        });
+
+        // Konfigurasi entity Guru
+        modelBuilder.Entity<Guru>(entity =>
+        {
+            // NIP harus unik (sesuai schema DB: UNIQUE constraint)
+            entity.HasIndex(g => g.Nip).IsUnique();
         });
     }
 }

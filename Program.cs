@@ -39,6 +39,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // === Dependency Injection (Services) ===
 
 builder.Services.AddScoped<ISiswaService, SiswaService>();
+builder.Services.AddScoped<IGuruService, GuruService>();
 
 var app = builder.Build();
 
