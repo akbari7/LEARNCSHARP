@@ -1,0 +1,73 @@
+# ===========================
+# .NET Build Output
+# ===========================
+bin/
+obj/
+out/
+
+# ===========================
+# Konfigurasi Sensitif
+# ===========================
+appsettings.Development.json
+appsettings.Production.json
+appsettings.Staging.json
+
+# User Secrets (kalau pakai dotnet user-secrets)
+secrets.json
+
+# ===========================
+# Visual Studio / VS Code
+# ===========================
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# ===========================
+# OS Files
+# ===========================
+# Windows
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# ===========================
+# Logs & Temp
+# ===========================
+*.log
+logs/
+*.tmp
+*.temp
+
+# ===========================
+# Package & Publish
+# ===========================
+publish/
+*.nupkg
+*.snupkg
+
+# ===========================
+# Entity Framework
+# ===========================
+# Jangan ignore folder Migrations!
+# Migrations sengaja di-commit biar history DB terjaga
+
+# ===========================
+# Environment & Secret
+# ===========================
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*secret*
+*credential*
+*password*
+CLAUDE.md
